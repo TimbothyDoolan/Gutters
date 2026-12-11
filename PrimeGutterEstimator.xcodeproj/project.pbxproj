@@ -178,7 +178,9 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				INFOPLIST_KEY_NSCameraUsageDescription = "Prime Gutter Estimator uses the camera so you can photograph a roofline and annotate it on the estimate.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Prime Gutter Estimator can attach photos from your library to a job estimate.";
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
@@ -235,7 +237,9 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				INFOPLIST_KEY_NSCameraUsageDescription = "Prime Gutter Estimator uses the camera so you can photograph a roofline and annotate it on the estimate.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Prime Gutter Estimator can attach photos from your library to a job estimate.";
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;

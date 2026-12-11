@@ -34,7 +34,13 @@ struct WebView: UIViewRepresentable {
 
         if let url = Bundle.main.url(forResource: "gutter-estimator", withExtension: "html") {
             webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        } else {
+            // The bundled app content is missing — surface it instead of a silent blank screen.
+            context.coordinator.showLoadError(in: webView)
         }
+        // Flush the web app's autosave when the app is backgrounded so an edit made in the last
+        // ~1.2s (the JS autosave debounce) isn't lost if iOS reaps the app.
+        context.coordinator.observeLifecycle()
         return webView
     }
 
@@ -47,6 +53,37 @@ struct WebView: UIViewRepresentable {
 
         weak var mainWebView: WKWebView?
         private var printWebView: WKWebView?      // offscreen, holds the estimate for printing
+        private var lifecycleObservers: [NSObjectProtocol] = []
+
+        deinit { lifecycleObservers.forEach { NotificationCenter.default.removeObserver($0) } }
+
+        // Save the web app's state to its localStorage when the app resigns active / backgrounds.
+        func observeLifecycle() {
+            guard lifecycleObservers.isEmpty else { return }   // register once
+            let nc = NotificationCenter.default
+            let flush: (Notification) -> Void = { [weak self] _ in
+                self?.mainWebView?.evaluateJavaScript(
+                    "try{ if(typeof saveLocal==='function') saveLocal(); }catch(e){}",
+                    completionHandler: nil)
+            }
+            lifecycleObservers.append(nc.addObserver(forName: UIApplication.willResignActiveNotification,
+                                                     object: nil, queue: .main, using: flush))
+            lifecycleObservers.append(nc.addObserver(forName: UIApplication.didEnterBackgroundNotification,
+                                                     object: nil, queue: .main, using: flush))
+        }
+
+        // Shown when the bundled HTML can't be found or a load fails, instead of a blank WebView.
+        func showLoadError(in webView: WKWebView) {
+            let html = """
+            <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+            <style>body{font-family:-apple-system,Helvetica,sans-serif;margin:0;padding:48px;\
+            text-align:center;background:#f6f7f9;color:#1b2530}h2{color:#c8202a}p{color:#5b6b7a}</style></head>
+            <body><h2>Couldn't load the estimator</h2>
+            <p>The app content is missing or failed to load. Please reinstall the app, or contact support.</p>
+            </body></html>
+            """
+            webView.loadHTMLString(html, baseURL: nil)
+        }
 
         private func topVC() -> UIViewController? {
             let scene = UIApplication.shared.connectedScenes
@@ -104,23 +141,55 @@ struct WebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             guard webView === printWebView else { return }   // ignore the main app's loads
-            // small delay so images (diagram/photos) finish laying out
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-                guard let self, let vc = self.topVC() else { return }
-                let info = UIPrintInfo(dictionary: nil)
-                info.outputType = .general
-                info.jobName = "Gutter Estimate"
-                let pic = UIPrintInteractionController.shared
-                pic.printInfo = info
-                pic.printFormatter = webView.viewPrintFormatter()
-                if UIDevice.current.userInterfaceIdiom == .pad {
-                    pic.present(from: CGRect(x: vc.view.bounds.midX, y: vc.view.bounds.maxY - 60,
-                                             width: 0, height: 0),
-                                in: vc.view, animated: true) { _, _, _ in self.printWebView = nil }
+            // Wait until the embedded images (diagram/photos) have actually decoded before printing,
+            // rather than guessing with a fixed delay (which dropped photos from the PDF).
+            waitForImagesThenPrint(webView, attempt: 0)
+        }
+
+        private func waitForImagesThenPrint(_ webView: WKWebView, attempt: Int) {
+            let js = "(function(){var i=Array.prototype.slice.call(document.images);" +
+                     "return i.length===0 || i.every(function(x){return x.complete && x.naturalWidth>0;});})()"
+            webView.evaluateJavaScript(js) { [weak self] result, _ in
+                guard let self else { return }
+                let ready = (result as? Bool) ?? true
+                if ready || attempt >= 30 {                 // cap at ~3s so we never hang
+                    self.presentPrint(webView)
                 } else {
-                    pic.present(animated: true) { _, _, _ in self.printWebView = nil }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                        self.waitForImagesThenPrint(webView, attempt: attempt + 1)
+                    }
                 }
             }
+        }
+
+        private func presentPrint(_ webView: WKWebView) {
+            guard let vc = topVC() else { printWebView = nil; return }
+            let info = UIPrintInfo(dictionary: nil)
+            info.outputType = .general
+            info.jobName = "Gutter Estimate"
+            let pic = UIPrintInteractionController.shared
+            pic.printInfo = info
+            pic.printFormatter = webView.viewPrintFormatter()
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                pic.present(from: CGRect(x: vc.view.bounds.midX, y: vc.view.bounds.maxY - 60,
+                                         width: 0, height: 0),
+                            in: vc.view, animated: true) { _, _, _ in self.printWebView = nil }
+            } else {
+                pic.present(animated: true) { _, _, _ in self.printWebView = nil }
+            }
+        }
+
+        // Surface navigation/load failures instead of swallowing them (was: silent blank screen).
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            handleNavFailure(webView)
+        }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+                     withError error: Error) {
+            handleNavFailure(webView)
+        }
+        private func handleNavFailure(_ webView: WKWebView) {
+            if webView === printWebView { printWebView = nil; return }   // abort print, don't leak
+            if webView === mainWebView { showLoadError(in: webView) }
         }
 
         // Fallback: if the web app ever opens a window (non-native path), keep it in-app.

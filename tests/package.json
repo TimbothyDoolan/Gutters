@@ -1,0 +1,17 @@
+{
+  "name": "gutter-estimator-tests",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Characterization / behavior tests that drive the shipping gutter-estimator.html in a headless iPad-sized browser to pin current behavior before refactoring.",
+  "scripts": {
+    "test": "node --test --test-concurrency=1",
+    "test:engine": "node --test engine.test.mjs",
+    "test:interaction": "node --test interaction.test.mjs",
+    "test:options": "node --test options-history.test.mjs",
+    "test:persistence": "node --test persistence.test.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.61.1"
+  }
+}
